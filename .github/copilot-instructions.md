@@ -66,6 +66,9 @@ Use PostgreSQL for the planned relational database. The ORM is not yet selected;
 
 ## Git and commits
 
+- Keep `main` as the stable, integrated branch. Work on a descriptive feature or fix branch for each cohesive change; a branch does not need to correspond one-to-one with a milestone.
+- Make focused, atomic commits on the working branch. Open a pull request to merge into `main` when the change is ready and relevant validation passes. Pull requests are recommended for this solo portfolio project, but are not mandatory for every change.
+- Do not create branches, commits, pull requests, push, or merge unless the user explicitly authorizes that specific action.
 - Before a commit, inspect `git status` and the relevant diff; stage only files that belong to that logical change.
 - Keep commits atomic: each commit should contain one cohesive, reviewable change that can be understood and reverted independently. Split unrelated work, such as application scaffolding and documentation-only changes, into separate commits.
 - Use selective staging when a file contains changes for multiple commits, then inspect the staged diff. See [Pro Git commit guidelines](https://git-scm.com/book/en/v2/Distributed-Git-Contributing-to-a-Project).
