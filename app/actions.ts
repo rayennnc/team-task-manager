@@ -7,6 +7,7 @@ import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
 import { prepareTaskCreation } from "../lib/task-creation";
+import { prepareTaskStatusChange } from "../lib/task-status";
 import {
   createDemoSessionToken,
   SESSION_MAX_AGE_SECONDS,
@@ -157,4 +158,77 @@ export async function createTask(formData: FormData) {
 
   revalidatePath("/");
   redirect("/?created=1");
+}
+
+export async function updateTaskStatus(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to update a task.");
+  }
+
+  const taskId = getFormString(formData, "taskId");
+  const requestedStatus = getFormString(formData, "status");
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async (transaction) => {
+    const task = await transaction.task.findFirst({
+      where: {
+        id: taskId,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: null,
+      },
+      select: {
+        id: true,
+        status: true,
+        assignedToUserId: true,
+      },
+    });
+
+    if (!task) {
+      return { ok: false as const, error: "task-unavailable" };
+    }
+
+    const prepared = prepareTaskStatusChange({
+      actorId: currentAccount.id,
+      assigneeUserId: task.assignedToUserId,
+      currentStatus: task.status,
+      requestedStatus,
+    });
+    if (!prepared.ok) {
+      return prepared;
+    }
+
+    const update = await transaction.task.updateMany({
+      where: {
+        id: task.id,
+        teamId: DEMO_TEAM_ID,
+        assignedToUserId: currentAccount.id,
+        archivedAt: null,
+        status: prepared.oldStatus,
+      },
+      data: { status: prepared.newStatus },
+    });
+
+    if (update.count !== 1) {
+      return { ok: false as const, error: "task-changed" };
+    }
+
+    await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: "status_changed",
+        oldValue: { status: prepared.oldStatus },
+        newValue: { status: prepared.newStatus },
+      },
+    });
+
+    return { ok: true as const };
+  });
+
+  if (!result.ok) {
+    redirect(`/?statusError=${result.error}`);
+  }
+
+  revalidatePath("/");
+  redirect("/?statusUpdated=1");
 }
