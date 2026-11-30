@@ -1,5 +1,9 @@
 import { connection } from "next/server";
-import { loginDemoAccount, logoutDemoAccount } from "./actions";
+import {
+  createTask,
+  loginDemoAccount,
+  logoutDemoAccount,
+} from "./actions";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
@@ -17,12 +21,23 @@ type HomeProps = {
     error?: string | string[];
     status?: string | string[];
     assignee?: string | string[];
+    created?: string | string[];
+    createError?: string | string[];
   }>;
 };
 
 function getSingleValue(value: string | string[] | undefined) {
   return typeof value === "string" ? value : undefined;
 }
+
+const createTaskErrors: Record<string, string> = {
+  "invalid-title": "Enter a task title.",
+  "invalid-due-date": "Enter a valid due date.",
+  "due-time-requires-date": "Choose a due date before adding a due time.",
+  "invalid-due-time": "Enter a valid due time.",
+  "assignee-required": "Choose a team member for this task.",
+  "invalid-assignee": "The selected assignee is not a team member.",
+};
 
 function formatDueDate(date: Date) {
   return date.toISOString().slice(0, 10);
@@ -35,28 +50,28 @@ function formatDueTime(time: Date) {
 export default async function Home({ searchParams }: HomeProps) {
   await connection();
 
-  const [{ error, status, assignee }, currentAccount, memberships, team] =
-    await Promise.all([
-      searchParams,
-      getCurrentDemoAccount(),
-      getPrismaClient().teamMembership.findMany({
-        where: { teamId: DEMO_TEAM_ID },
-        select: {
-          role: true,
-          user: {
-            select: {
-              id: true,
-              displayName: true,
-            },
+  const [query, currentAccount, memberships, team] = await Promise.all([
+    searchParams,
+    getCurrentDemoAccount(),
+    getPrismaClient().teamMembership.findMany({
+      where: { teamId: DEMO_TEAM_ID },
+      select: {
+        role: true,
+        user: {
+          select: {
+            id: true,
+            displayName: true,
           },
         },
-        orderBy: { user: { displayName: "asc" } },
-      }),
-      getPrismaClient().team.findUnique({
-        where: { id: DEMO_TEAM_ID },
-        select: { name: true },
-      }),
-    ]);
+      },
+      orderBy: { user: { displayName: "asc" } },
+    }),
+    getPrismaClient().team.findUnique({
+      where: { id: DEMO_TEAM_ID },
+      select: { name: true },
+    }),
+  ]);
+  const { error, status, assignee, created, createError } = query;
 
   if (!team) {
     throw new Error(
@@ -64,6 +79,8 @@ export default async function Home({ searchParams }: HomeProps) {
     );
   }
 
+  const taskCreated = getSingleValue(created) === "1";
+  const createTaskError = getSingleValue(createError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -182,6 +199,91 @@ export default async function Home({ searchParams }: HomeProps) {
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
                 >
                   Apply filters
+                </button>
+              </form>
+            </div>
+
+            <div className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+              <h3 className="font-semibold">Create a task</h3>
+              {taskCreated && (
+                <p
+                  role="status"
+                  className="mt-3 text-sm text-green-700 dark:text-green-300"
+                >
+                  Task created.
+                </p>
+              )}
+              {createTaskError && (
+                <p
+                  role="alert"
+                  className="mt-3 text-sm text-red-700 dark:text-red-300"
+                >
+                  {createTaskErrors[createTaskError] ??
+                    "The task could not be created."}
+                </p>
+              )}
+              <form action={createTask} className="mt-4 grid gap-4">
+                <label className="grid gap-1 text-sm font-medium">
+                  Title
+                  <input
+                    name="title"
+                    required
+                    className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                  />
+                </label>
+                <label className="grid gap-1 text-sm font-medium">
+                  Description
+                  <textarea
+                    name="description"
+                    rows={3}
+                    className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                  />
+                </label>
+                {currentAccount.role === "lead" && (
+                  <label className="grid gap-1 text-sm font-medium">
+                    Assign to
+                    <select
+                      name="assigneeUserId"
+                      required
+                      defaultValue=""
+                      className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    >
+                      <option value="" disabled>
+                        Choose a team member
+                      </option>
+                      {memberships
+                        .filter(({ role }) => role === "member")
+                        .map(({ user }) => (
+                          <option key={user.id} value={user.id}>
+                            {user.displayName}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm font-medium">
+                    Due date
+                    <input
+                      type="date"
+                      name="dueDate"
+                      className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-sm font-medium">
+                    Due time
+                    <input
+                      type="time"
+                      name="dueTime"
+                      className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  className="justify-self-start rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Create task
                 </button>
               </form>
             </div>

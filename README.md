@@ -23,6 +23,7 @@ The seed creates one demo team with a lead and two members. It is safe to run ag
 Demo accounts are selectable identities, not real authentication. The server loads each account's team role from the database.
 
 After signing in, leads can view and filter active team tasks by status and assignee. Members see active tasks they created or are assigned to.
+Members can create tasks for themselves, while leads can create tasks for a team member. Lead assignments create an in-app notification for the new assignee. Task creation and lead assignment are recorded in task history.
 
 ## Getting Started
 
