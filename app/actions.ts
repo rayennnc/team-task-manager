@@ -4,9 +4,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
+import { getDemoTeamToday } from "../lib/demo-team-time";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
 import { prepareTaskCreation } from "../lib/task-creation";
+import { prepareTaskDetailsUpdate } from "../lib/task-details";
 import { prepareTaskStatusChange } from "../lib/task-status";
 import {
   createDemoSessionToken,
@@ -94,6 +96,7 @@ export async function createTask(formData: FormData) {
     description: getFormString(formData, "description"),
     dueDate: getFormString(formData, "dueDate"),
     dueTime: getFormString(formData, "dueTime"),
+    today: getDemoTeamToday(),
     submittedAssigneeUserId,
     assigneeMembershipRole: assigneeMembership?.role ?? null,
   });
@@ -231,4 +234,100 @@ export async function updateTaskStatus(formData: FormData) {
 
   revalidatePath("/");
   redirect("/?statusUpdated=1");
+}
+
+export async function updateTaskDetails(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to edit a task.");
+  }
+
+  const taskId = getFormString(formData, "taskId");
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async (transaction) => {
+    const task = await transaction.task.findFirst({
+      where: {
+        id: taskId,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: null,
+      },
+      select: {
+        id: true,
+        createdByUserId: true,
+        title: true,
+        description: true,
+        dueDate: true,
+        dueTime: true,
+      },
+    });
+
+    if (!task) {
+      return { ok: false as const, error: "task-unavailable" };
+    }
+
+    const prepared = prepareTaskDetailsUpdate({
+      actorId: currentAccount.id,
+      creatorUserId: task.createdByUserId,
+      current: {
+        title: task.title,
+        description: task.description,
+        dueDate: task.dueDate,
+        dueTime: task.dueTime,
+      },
+      title: getFormString(formData, "title"),
+      description: getFormString(formData, "description"),
+      dueDate: getFormString(formData, "dueDate"),
+      dueTime: getFormString(formData, "dueTime"),
+    });
+    if (!prepared.ok) {
+      return prepared;
+    }
+
+    const update = await transaction.task.updateMany({
+      where: {
+        id: task.id,
+        teamId: DEMO_TEAM_ID,
+        createdByUserId: currentAccount.id,
+        archivedAt: null,
+        title: prepared.oldDetails.title,
+        description: prepared.oldDetails.description,
+        dueDate: prepared.oldDetails.dueDate,
+        dueTime: prepared.oldDetails.dueTime,
+      },
+      data: prepared.newDetails,
+    });
+
+    if (update.count !== 1) {
+      return { ok: false as const, error: "task-changed" };
+    }
+
+    await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: "details_changed",
+        oldValue: {
+          title: prepared.oldDetails.title,
+          description: prepared.oldDetails.description,
+          dueDate: prepared.oldDetails.dueDate?.toISOString() ?? null,
+          dueTime: prepared.oldDetails.dueTime?.toISOString() ?? null,
+        },
+        newValue: {
+          title: prepared.newDetails.title,
+          description: prepared.newDetails.description,
+          dueDate: prepared.newDetails.dueDate?.toISOString() ?? null,
+          dueTime: prepared.newDetails.dueTime?.toISOString() ?? null,
+        },
+      },
+    });
+
+    return { ok: true as const };
+  });
+
+  if (!result.ok) {
+    redirect(`/?detailsError=${result.error}`);
+  }
+
+  revalidatePath("/");
+  redirect("/?detailsUpdated=1");
 }
