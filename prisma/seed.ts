@@ -1,9 +1,10 @@
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../app/generated/prisma/client";
+import { DEMO_TEAM_ID } from "../lib/demo-team";
 
 const demoTeam = {
-  id: "00000000-0000-4000-8000-000000000001",
+  id: DEMO_TEAM_ID,
   name: "Demo Team",
 };
 
