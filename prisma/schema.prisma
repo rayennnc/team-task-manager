@@ -11,3 +11,133 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum TeamRole {
+  member
+  lead
+}
+
+model Team {
+  id          String           @id @default(uuid())
+  name        String
+  memberships TeamMembership[]
+  tasks       Task[]
+
+  @@map("teams")
+}
+
+model User {
+  id          String           @id @default(uuid())
+  displayName String           @map("display_name")
+  memberships TeamMembership[]
+
+  createdTasks      Task[] @relation("TaskCreator")
+  assignedTasks     Task[] @relation("TaskAssignee")
+  tasksAssignedByMe Task[] @relation("TaskAssigner")
+  tasksArchivedByMe Task[] @relation("TaskArchiver")
+
+  commentsAuthored      Comment[]      @relation("CommentAuthor")
+  taskEventsActed       TaskEvent[]    @relation("TaskEventActor")
+  notificationsReceived Notification[] @relation("NotificationRecipient")
+
+  @@map("users")
+}
+
+model TeamMembership {
+  teamId String   @map("team_id")
+  userId String   @map("user_id")
+  role   TeamRole
+
+  team Team @relation(fields: [teamId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([teamId, userId])
+  @@map("team_memberships")
+}
+
+enum TaskStatus {
+  to_do
+  in_progress
+  done
+}
+
+model Task {
+  id               String     @id @default(uuid())
+  teamId           String     @map("team_id")
+  title            String
+  description      String
+  status           TaskStatus @default(to_do)
+  dueDate          DateTime?  @map("due_date") @db.Date
+  dueTime          DateTime?  @map("due_time") @db.Time(0)
+  createdByUserId  String     @map("created_by_user_id")
+  assignedToUserId String     @map("assigned_to_user_id")
+  assignedByUserId String?    @map("assigned_by_user_id")
+  archivedAt       DateTime?  @map("archived_at")
+  archivedByUserId String?    @map("archived_by_user_id")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  team     Team  @relation(fields: [teamId], references: [id])
+  creator  User  @relation("TaskCreator", fields: [createdByUserId], references: [id])
+  assignee User  @relation("TaskAssignee", fields: [assignedToUserId], references: [id])
+  assigner User? @relation("TaskAssigner", fields: [assignedByUserId], references: [id])
+  archiver User? @relation("TaskArchiver", fields: [archivedByUserId], references: [id])
+
+  comments Comment[]
+  events   TaskEvent[]
+
+  @@map("tasks")
+}
+
+enum TaskEventType {
+  task_created
+  assignment_changed
+  status_changed
+  details_changed
+  archived
+  restored
+  comment_added
+}
+
+model Comment {
+  id           String   @id @default(uuid())
+  taskId       String   @map("task_id")
+  authorUserId String   @map("author_user_id")
+  body         String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  task   Task @relation(fields: [taskId], references: [id])
+  author User @relation("CommentAuthor", fields: [authorUserId], references: [id])
+
+  @@map("comments")
+}
+
+model TaskEvent {
+  id          String        @id @default(uuid())
+  taskId      String        @map("task_id")
+  actorUserId String        @map("actor_user_id")
+  eventType   TaskEventType @map("event_type")
+  oldValue    Json?         @map("old_value")
+  newValue    Json?         @map("new_value")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  task          Task           @relation(fields: [taskId], references: [id])
+  actor         User           @relation("TaskEventActor", fields: [actorUserId], references: [id])
+  notifications Notification[]
+
+  @@map("task_events")
+}
+
+model Notification {
+  id              String    @id @default(uuid())
+  recipientUserId String    @map("recipient_user_id")
+  taskEventId     String    @map("task_event_id")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  recipient User      @relation("NotificationRecipient", fields: [recipientUserId], references: [id])
+  taskEvent TaskEvent @relation(fields: [taskEventId], references: [id])
+
+  @@unique([recipientUserId, taskEventId])
+  @@map("notifications")
+}
