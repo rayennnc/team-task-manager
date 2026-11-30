@@ -2,7 +2,14 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Database setup
 
-Configure `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL` in your local `.env` file. Then start PostgreSQL and apply the Prisma schema:
+Copy `.env.example` to `.env`, replace the local database password, and set `DEMO_SESSION_SECRET` to a random value of at least 32 characters. Keep the password in `DATABASE_URL` in sync with `POSTGRES_PASSWORD`. Generate a session secret with:
+
+```powershell
+Copy-Item .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Paste the generated value into `.env` as `DEMO_SESSION_SECRET`. Then start PostgreSQL and apply the Prisma schema:
 
 ```powershell
 docker compose up -d
@@ -12,6 +19,8 @@ npx prisma db seed
 ```
 
 The seed creates one demo team with a lead and two members. It is safe to run again.
+
+Demo accounts are selectable identities, not real authentication. The server loads each account's team role from the database.
 
 ## Getting Started
 
