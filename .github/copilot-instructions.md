@@ -46,7 +46,7 @@ These are concise adaptations of the [Karpathy Guidelines](https://github.com/fo
 
 ## Data model
 
-Use PostgreSQL for the planned relational database. The ORM is not yet selected; ask before choosing one or adding an ORM dependency.
+Use PostgreSQL with Prisma ORM 7 and `@prisma/adapter-pg`. Follow the existing Prisma configuration; ask before replacing the ORM or adding another ORM dependency.
 
 - `teams`: `id`, `name`.
 - `users`: `id`, `display_name`; demo accounts are seeded users.
@@ -59,10 +59,12 @@ Use PostgreSQL for the planned relational database. The ORM is not yet selected;
 
 ## Tech stack and workflow
 
-- Next.js App Router, TypeScript, Tailwind CSS, npm, and PostgreSQL.
-- The project is scaffolded with `create-next-app`. The initial scaffold passed `npm run lint` and `npm run build`; no MVP features or database integration have been implemented, and no ORM has been selected.
+- Next.js 16 App Router, TypeScript, Tailwind CSS 4, npm, PostgreSQL, and Prisma ORM 7 with `@prisma/adapter-pg`.
+- Prisma configuration is in `prisma7.config.ts`, the schema is in `prisma/schema.prisma`, and the local PostgreSQL service is defined in `compose.yaml`.
 - Use existing project conventions and scripts (`npm run dev`, `npm run lint`, `npm run build`).
 - Preserve type safety. Add focused tests for new permission and notification behavior.
+- Keep `README.md` in sync with application changes. Update it in the same change when user-facing behavior, setup/configuration, commands, or documented workflows change. Skip README edits for internal changes that do not make the documentation inaccurate.
+- Keep this instruction file accurate too. When a change alters the project architecture, dependencies/tooling, commands/workflow, or agreed product requirements documented here, update the affected instructions in the same change. Do not change instructions for code changes that leave them accurate, and do not silently alter agreed scope or permissions.
 
 ## Git and commits
 
