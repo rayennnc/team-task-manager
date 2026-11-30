@@ -3,6 +3,7 @@ import {
   createTask,
   loginDemoAccount,
   logoutDemoAccount,
+  updateTaskStatus,
 } from "./actions";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getCurrentDemoAccount } from "../lib/demo-session";
@@ -23,6 +24,8 @@ type HomeProps = {
     assignee?: string | string[];
     created?: string | string[];
     createError?: string | string[];
+    statusUpdated?: string | string[];
+    statusError?: string | string[];
   }>;
 };
 
@@ -37,6 +40,14 @@ const createTaskErrors: Record<string, string> = {
   "invalid-due-time": "Enter a valid due time.",
   "assignee-required": "Choose a team member for this task.",
   "invalid-assignee": "The selected assignee is not a team member.",
+};
+
+const taskStatusErrors: Record<string, string> = {
+  "task-unavailable": "This task is unavailable.",
+  "not-assignee": "Only the current assignee can change this task's status.",
+  "invalid-status": "Choose a valid task status.",
+  unchanged: "This task already has that status.",
+  "task-changed": "The task changed while you were updating it. Try again.",
 };
 
 function formatDueDate(date: Date) {
@@ -71,7 +82,15 @@ export default async function Home({ searchParams }: HomeProps) {
       select: { name: true },
     }),
   ]);
-  const { error, status, assignee, created, createError } = query;
+  const {
+    error,
+    status,
+    assignee,
+    created,
+    createError,
+    statusUpdated,
+    statusError,
+  } = query;
 
   if (!team) {
     throw new Error(
@@ -81,6 +100,8 @@ export default async function Home({ searchParams }: HomeProps) {
 
   const taskCreated = getSingleValue(created) === "1";
   const createTaskError = getSingleValue(createError);
+  const taskStatusUpdated = getSingleValue(statusUpdated) === "1";
+  const taskStatusError = getSingleValue(statusError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -109,6 +130,7 @@ export default async function Home({ searchParams }: HomeProps) {
           dueDate: true,
           dueTime: true,
           createdAt: true,
+          assignedToUserId: true,
           creator: { select: { displayName: true } },
           assignee: { select: { displayName: true } },
           assigner: { select: { displayName: true } },
@@ -202,6 +224,24 @@ export default async function Home({ searchParams }: HomeProps) {
                 </button>
               </form>
             </div>
+
+            {taskStatusUpdated && (
+              <p
+                role="status"
+                className="mt-4 text-sm text-green-700 dark:text-green-300"
+              >
+                Task status updated.
+              </p>
+            )}
+            {taskStatusError && (
+              <p
+                role="alert"
+                className="mt-4 text-sm text-red-700 dark:text-red-300"
+              >
+                {taskStatusErrors[taskStatusError] ??
+                  "The task status could not be updated."}
+              </p>
+            )}
 
             <div className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
               <h3 className="font-semibold">Create a task</h3>
@@ -330,6 +370,41 @@ export default async function Home({ searchParams }: HomeProps) {
                             .filter(Boolean)
                             .join(" at ")}
                         </p>
+                      )}
+                      {currentAccount.id === task.assignedToUserId && (
+                        <form
+                          action={updateTaskStatus}
+                          className="mt-4 flex flex-wrap items-end gap-3"
+                        >
+                          <input
+                            type="hidden"
+                            name="taskId"
+                            value={task.id}
+                          />
+                          <label className="grid gap-1 text-sm font-medium">
+                            Change status
+                            <select
+                              name="status"
+                              defaultValue={task.status}
+                              className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                            >
+                              {taskStatuses.map((taskStatus) => (
+                                <option
+                                  key={taskStatus.value}
+                                  value={taskStatus.value}
+                                >
+                                  {taskStatus.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button
+                            type="submit"
+                            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                          >
+                            Update status
+                          </button>
+                        </form>
                       )}
                       <dl className="mt-5 grid gap-2 border-t border-zinc-100 pt-4 text-sm dark:border-zinc-800">
                         <div className="flex justify-between gap-4">
