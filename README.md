@@ -1,5 +1,18 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Database setup
+
+Configure `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `DATABASE_URL` in your local `.env` file. Then start PostgreSQL and apply the Prisma schema:
+
+```powershell
+docker compose up -d
+npx prisma migrate dev
+npx prisma generate
+npx prisma db seed
+```
+
+The seed creates one demo team with a lead and two members. It is safe to run again.
+
 ## Getting Started
 
 First, run the development server:
