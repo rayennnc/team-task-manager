@@ -9,6 +9,7 @@ const memberInput = {
   description: "  ",
   dueDate: "",
   dueTime: "",
+  today: "2026-11-30",
   submittedAssigneeUserId: "member-2",
   assigneeMembershipRole: null,
 };
@@ -69,6 +70,15 @@ test("due time requires a valid due date", () => {
   });
 
   assert.deepEqual(result, { ok: false, error: "due-time-requires-date" });
+});
+
+test("rejects due dates before the team's current date", () => {
+  const result = prepareTaskCreation({
+    ...memberInput,
+    dueDate: "2026-11-29",
+  });
+
+  assert.deepEqual(result, { ok: false, error: "past-due-date" });
 });
 
 test("rejects impossible due dates and accepts a valid date with a due time", () => {

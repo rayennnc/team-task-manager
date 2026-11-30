@@ -3,9 +3,11 @@ import {
   createTask,
   loginDemoAccount,
   logoutDemoAccount,
+  updateTaskDetails,
   updateTaskStatus,
 } from "./actions";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
+import { getDemoTeamToday } from "../lib/demo-team-time";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
 import { buildTaskListWhere } from "../lib/task-list-query";
@@ -26,6 +28,8 @@ type HomeProps = {
     createError?: string | string[];
     statusUpdated?: string | string[];
     statusError?: string | string[];
+    detailsUpdated?: string | string[];
+    detailsError?: string | string[];
   }>;
 };
 
@@ -36,6 +40,7 @@ function getSingleValue(value: string | string[] | undefined) {
 const createTaskErrors: Record<string, string> = {
   "invalid-title": "Enter a task title.",
   "invalid-due-date": "Enter a valid due date.",
+  "past-due-date": "Choose today or a future date.",
   "due-time-requires-date": "Choose a due date before adding a due time.",
   "invalid-due-time": "Enter a valid due time.",
   "assignee-required": "Choose a team member for this task.",
@@ -50,6 +55,17 @@ const taskStatusErrors: Record<string, string> = {
   "task-changed": "The task changed while you were updating it. Try again.",
 };
 
+const taskDetailsErrors: Record<string, string> = {
+  "task-unavailable": "This task is unavailable.",
+  "not-creator": "Only the task creator can edit its details.",
+  "invalid-title": "Enter a task title.",
+  "invalid-due-date": "Enter a valid due date.",
+  "invalid-due-time": "Enter a valid due time.",
+  "due-time-requires-date": "Choose a due date before adding a due time.",
+  unchanged: "No task details were changed.",
+  "task-changed": "The task changed while you were editing it. Try again.",
+};
+
 function formatDueDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
@@ -60,6 +76,7 @@ function formatDueTime(time: Date) {
 
 export default async function Home({ searchParams }: HomeProps) {
   await connection();
+  const teamToday = getDemoTeamToday();
 
   const [query, currentAccount, memberships, team] = await Promise.all([
     searchParams,
@@ -90,6 +107,8 @@ export default async function Home({ searchParams }: HomeProps) {
     createError,
     statusUpdated,
     statusError,
+    detailsUpdated,
+    detailsError,
   } = query;
 
   if (!team) {
@@ -102,6 +121,8 @@ export default async function Home({ searchParams }: HomeProps) {
   const createTaskError = getSingleValue(createError);
   const taskStatusUpdated = getSingleValue(statusUpdated) === "1";
   const taskStatusError = getSingleValue(statusError);
+  const taskDetailsUpdated = getSingleValue(detailsUpdated) === "1";
+  const taskDetailsError = getSingleValue(detailsError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -130,6 +151,7 @@ export default async function Home({ searchParams }: HomeProps) {
           dueDate: true,
           dueTime: true,
           createdAt: true,
+          createdByUserId: true,
           assignedToUserId: true,
           creator: { select: { displayName: true } },
           assignee: { select: { displayName: true } },
@@ -242,6 +264,23 @@ export default async function Home({ searchParams }: HomeProps) {
                   "The task status could not be updated."}
               </p>
             )}
+            {taskDetailsUpdated && (
+              <p
+                role="status"
+                className="mt-4 text-sm text-green-700 dark:text-green-300"
+              >
+                Task details updated.
+              </p>
+            )}
+            {taskDetailsError && (
+              <p
+                role="alert"
+                className="mt-4 text-sm text-red-700 dark:text-red-300"
+              >
+                {taskDetailsErrors[taskDetailsError] ??
+                  "The task details could not be updated."}
+              </p>
+            )}
 
             <div className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
               <h3 className="font-semibold">Create a task</h3>
@@ -307,6 +346,7 @@ export default async function Home({ searchParams }: HomeProps) {
                     <input
                       type="date"
                       name="dueDate"
+                      min={teamToday}
                       className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
                     />
                   </label>
@@ -370,6 +410,75 @@ export default async function Home({ searchParams }: HomeProps) {
                             .filter(Boolean)
                             .join(" at ")}
                         </p>
+                      )}
+                      {currentAccount.id === task.createdByUserId && (
+                        <details className="mt-4">
+                          <summary className="cursor-pointer text-sm font-medium text-indigo-700 dark:text-indigo-300">
+                            Edit task details
+                          </summary>
+                          <form
+                            action={updateTaskDetails}
+                            className="mt-3 grid gap-3"
+                          >
+                            <input
+                              type="hidden"
+                              name="taskId"
+                              value={task.id}
+                            />
+                            <label className="grid gap-1 text-sm font-medium">
+                              Title
+                              <input
+                                name="title"
+                                required
+                                defaultValue={task.title}
+                                className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                              />
+                            </label>
+                            <label className="grid gap-1 text-sm font-medium">
+                              Description
+                              <textarea
+                                name="description"
+                                rows={3}
+                                defaultValue={task.description}
+                                className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                              />
+                            </label>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <label className="grid gap-1 text-sm font-medium">
+                                Due date
+                                <input
+                                  type="date"
+                                  name="dueDate"
+                                  defaultValue={
+                                    task.dueDate
+                                      ? formatDueDate(task.dueDate)
+                                      : ""
+                                  }
+                                  className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                                />
+                              </label>
+                              <label className="grid gap-1 text-sm font-medium">
+                                Due time
+                                <input
+                                  type="time"
+                                  name="dueTime"
+                                  defaultValue={
+                                    task.dueTime
+                                      ? formatDueTime(task.dueTime)
+                                      : ""
+                                  }
+                                  className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                                />
+                              </label>
+                            </div>
+                            <button
+                              type="submit"
+                              className="justify-self-start rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                            >
+                              Save details
+                            </button>
+                          </form>
+                        </details>
                       )}
                       {currentAccount.id === task.assignedToUserId && (
                         <form
