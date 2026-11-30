@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { loginDemoAccount, logoutDemoAccount } from "./actions";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getCurrentDemoAccount } from "../lib/demo-session";
@@ -8,6 +9,8 @@ type HomeProps = {
 };
 
 export default async function Home({ searchParams }: HomeProps) {
+  await connection();
+
   const [{ error }, currentAccount, memberships, team] = await Promise.all([
     searchParams,
     getCurrentDemoAccount(),
