@@ -2,8 +2,11 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
+import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
+import { prepareTaskCreation } from "../lib/task-creation";
 import {
   createDemoSessionToken,
   SESSION_MAX_AGE_SECONDS,
@@ -53,4 +56,105 @@ export async function logoutDemoAccount() {
   const cookieStore = await cookies();
   cookieStore.delete(DEMO_SESSION_COOKIE);
   redirect("/");
+}
+
+function getFormString(formData: FormData, name: string) {
+  const value = formData.get(name);
+  return typeof value === "string" ? value : "";
+}
+
+export async function createTask(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to create a task.");
+  }
+
+  const submittedAssigneeUserId = getFormString(
+    formData,
+    "assigneeUserId",
+  );
+  const assigneeMembership =
+    currentAccount.role === "lead" && submittedAssigneeUserId
+      ? await getPrismaClient().teamMembership.findUnique({
+          where: {
+            teamId_userId: {
+              teamId: DEMO_TEAM_ID,
+              userId: submittedAssigneeUserId,
+            },
+          },
+          select: { role: true },
+        })
+      : null;
+
+  const prepared = prepareTaskCreation({
+    actorId: currentAccount.id,
+    actorRole: currentAccount.role,
+    title: getFormString(formData, "title"),
+    description: getFormString(formData, "description"),
+    dueDate: getFormString(formData, "dueDate"),
+    dueTime: getFormString(formData, "dueTime"),
+    submittedAssigneeUserId,
+    assigneeMembershipRole: assigneeMembership?.role ?? null,
+  });
+
+  if (!prepared.ok) {
+    redirect(`/?createError=${prepared.error}`);
+  }
+
+  const prisma = getPrismaClient();
+  await prisma.$transaction(async (transaction) => {
+    const task = await transaction.task.create({
+      data: {
+        teamId: DEMO_TEAM_ID,
+        title: prepared.task.title,
+        description: prepared.task.description,
+        dueDate: prepared.task.dueDate,
+        dueTime: prepared.task.dueTime,
+        createdByUserId: currentAccount.id,
+        assignedToUserId: prepared.task.assignedToUserId,
+        assignedByUserId: prepared.task.assignedByUserId,
+      },
+    });
+
+    await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: "task_created",
+        newValue: {
+          title: task.title,
+          description: task.description,
+          status: task.status,
+          dueDate: task.dueDate?.toISOString() ?? null,
+          dueTime: task.dueTime?.toISOString() ?? null,
+          assignedToUserId: task.assignedToUserId,
+          assignedByUserId: task.assignedByUserId,
+        },
+      },
+    });
+
+    if (prepared.task.assignmentNotificationRecipientId) {
+      const assignmentEvent = await transaction.taskEvent.create({
+        data: {
+          taskId: task.id,
+          actorUserId: currentAccount.id,
+          eventType: "assignment_changed",
+          newValue: {
+            assignedToUserId: prepared.task.assignedToUserId,
+          },
+        },
+      });
+
+      await transaction.notification.create({
+        data: {
+          recipientUserId:
+            prepared.task.assignmentNotificationRecipientId,
+          taskEventId: assignmentEvent.id,
+        },
+      });
+    }
+  });
+
+  revalidatePath("/");
+  redirect("/?created=1");
 }
