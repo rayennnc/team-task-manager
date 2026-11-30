@@ -22,6 +22,8 @@ The seed creates one demo team with a lead and two members. It is safe to run ag
 
 Demo accounts are selectable identities, not real authentication. The server loads each account's team role from the database.
 
+After signing in, leads can view and filter active team tasks by status and assignee. Members see active tasks they created or are assigned to.
+
 ## Getting Started
 
 First, run the development server:
