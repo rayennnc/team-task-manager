@@ -7,6 +7,7 @@ import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getDemoTeamToday } from "../lib/demo-team-time";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
+import { canManageTaskArchive } from "../lib/task-archive";
 import { prepareTaskCreation } from "../lib/task-creation";
 import { prepareTaskDetailsUpdate } from "../lib/task-details";
 import { prepareTaskStatusChange } from "../lib/task-status";
@@ -330,4 +331,107 @@ export async function updateTaskDetails(formData: FormData) {
 
   revalidatePath("/");
   redirect("/?detailsUpdated=1");
+}
+
+type TaskArchiveAction = "archive" | "restore";
+
+async function changeTaskArchiveState(
+  formData: FormData,
+  action: TaskArchiveAction,
+) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to archive or restore a task.");
+  }
+
+  const taskId = getFormString(formData, "taskId");
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async (transaction) => {
+    const task = await transaction.task.findFirst({
+      where: {
+        id: taskId,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: action === "archive" ? null : { not: null },
+      },
+      select: {
+        id: true,
+        createdByUserId: true,
+        assignedByUserId: true,
+        archivedAt: true,
+        archivedByUserId: true,
+      },
+    });
+
+    if (!task) {
+      return { ok: false as const, error: "task-unavailable" };
+    }
+
+    if (
+      !canManageTaskArchive({
+        actorId: currentAccount.id,
+        actorRole: currentAccount.role,
+        creatorUserId: task.createdByUserId,
+        assignedByUserId: task.assignedByUserId,
+      })
+    ) {
+      return { ok: false as const, error: "not-authorized" };
+    }
+
+    const changedAt = action === "archive" ? new Date() : null;
+    const update = await transaction.task.updateMany({
+      where: {
+        id: task.id,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: task.archivedAt,
+        archivedByUserId: task.archivedByUserId,
+      },
+      data:
+        action === "archive"
+          ? {
+              archivedAt: changedAt,
+              archivedByUserId: currentAccount.id,
+            }
+          : { archivedAt: null, archivedByUserId: null },
+    });
+
+    if (update.count !== 1) {
+      return { ok: false as const, error: "task-changed" };
+    }
+
+    await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: action === "archive" ? "archived" : "restored",
+        oldValue: {
+          archivedAt: task.archivedAt?.toISOString() ?? null,
+          archivedByUserId: task.archivedByUserId,
+        },
+        newValue:
+          action === "archive"
+            ? {
+                archivedAt: changedAt?.toISOString() ?? null,
+                archivedByUserId: currentAccount.id,
+              }
+            : { archivedAt: null, archivedByUserId: null },
+      },
+    });
+
+    return { ok: true as const };
+  });
+
+  if (!result.ok) {
+    redirect(`/?archiveError=${result.error}`);
+  }
+
+  revalidatePath("/");
+  redirect(`/?archiveUpdated=${action === "archive" ? "archived" : "restored"}`);
+}
+
+export async function archiveTask(formData: FormData) {
+  await changeTaskArchiveState(formData, "archive");
+}
+
+export async function restoreTask(formData: FormData) {
+  await changeTaskArchiveState(formData, "restore");
 }

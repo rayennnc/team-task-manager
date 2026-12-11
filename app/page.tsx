@@ -3,14 +3,20 @@ import {
   createTask,
   loginDemoAccount,
   logoutDemoAccount,
+  restoreTask,
   updateTaskDetails,
   updateTaskStatus,
 } from "./actions";
+import { ArchiveTaskControl } from "./archive-task-control";
 import { DEMO_TEAM_ID } from "../lib/demo-team";
 import { getDemoTeamToday } from "../lib/demo-team-time";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
-import { buildTaskListWhere } from "../lib/task-list-query";
+import {
+  buildArchivedTaskListWhere,
+  buildTaskListWhere,
+} from "../lib/task-list-query";
+import { canManageTaskArchive } from "../lib/task-archive";
 import { TaskStatus } from "./generated/prisma/enums";
 
 const taskStatuses = [
@@ -30,6 +36,8 @@ type HomeProps = {
     statusError?: string | string[];
     detailsUpdated?: string | string[];
     detailsError?: string | string[];
+    archiveUpdated?: string | string[];
+    archiveError?: string | string[];
   }>;
 };
 
@@ -64,6 +72,13 @@ const taskDetailsErrors: Record<string, string> = {
   "due-time-requires-date": "Choose a due date before adding a due time.",
   unchanged: "No task details were changed.",
   "task-changed": "The task changed while you were editing it. Try again.",
+};
+
+const taskArchiveErrors: Record<string, string> = {
+  "task-unavailable": "This task is unavailable.",
+  "not-authorized":
+    "Only the task creator or the lead who last assigned it can archive or restore this task.",
+  "task-changed": "The task changed while you were updating it. Try again.",
 };
 
 function formatDueDate(date: Date) {
@@ -109,6 +124,8 @@ export default async function Home({ searchParams }: HomeProps) {
     statusError,
     detailsUpdated,
     detailsError,
+    archiveUpdated,
+    archiveError,
   } = query;
 
   if (!team) {
@@ -123,6 +140,8 @@ export default async function Home({ searchParams }: HomeProps) {
   const taskStatusError = getSingleValue(statusError);
   const taskDetailsUpdated = getSingleValue(detailsUpdated) === "1";
   const taskDetailsError = getSingleValue(detailsError);
+  const taskArchiveUpdated = getSingleValue(archiveUpdated);
+  const taskArchiveError = getSingleValue(archiveError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -134,32 +153,56 @@ export default async function Home({ searchParams }: HomeProps) {
         )?.user.id
       : undefined;
 
-  const tasks = currentAccount
-    ? await getPrismaClient().task.findMany({
-        where: buildTaskListWhere({
-          teamId: DEMO_TEAM_ID,
-          userId: currentAccount.id,
-          role: currentAccount.role,
-          status: selectedStatus,
-          assigneeUserId: selectedAssignee,
+  const [tasks, archivedTasks] = currentAccount
+    ? await Promise.all([
+        getPrismaClient().task.findMany({
+          where: buildTaskListWhere({
+            teamId: DEMO_TEAM_ID,
+            userId: currentAccount.id,
+            role: currentAccount.role,
+            status: selectedStatus,
+            assigneeUserId: selectedAssignee,
+          }),
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            status: true,
+            dueDate: true,
+            dueTime: true,
+            createdAt: true,
+            createdByUserId: true,
+            assignedToUserId: true,
+            assignedByUserId: true,
+            creator: { select: { displayName: true } },
+            assignee: { select: { displayName: true } },
+            assigner: { select: { displayName: true } },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         }),
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          status: true,
-          dueDate: true,
-          dueTime: true,
-          createdAt: true,
-          createdByUserId: true,
-          assignedToUserId: true,
-          creator: { select: { displayName: true } },
-          assignee: { select: { displayName: true } },
-          assigner: { select: { displayName: true } },
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-      })
-    : [];
+        getPrismaClient().task.findMany({
+          where: buildArchivedTaskListWhere({
+            teamId: DEMO_TEAM_ID,
+            userId: currentAccount.id,
+            role: currentAccount.role,
+          }),
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            status: true,
+            dueDate: true,
+            dueTime: true,
+            createdByUserId: true,
+            assignedByUserId: true,
+            creator: { select: { displayName: true } },
+            assignee: { select: { displayName: true } },
+            assigner: { select: { displayName: true } },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        }),
+      ])
+    : [[], []];
 
   return (
     <main className="min-h-screen bg-zinc-100 px-5 py-10 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50 sm:px-8">
@@ -279,6 +322,27 @@ export default async function Home({ searchParams }: HomeProps) {
               >
                 {taskDetailsErrors[taskDetailsError] ??
                   "The task details could not be updated."}
+              </p>
+            )}
+            {taskArchiveUpdated && (
+              <p
+                role="status"
+                className="mt-4 text-sm text-green-700 dark:text-green-300"
+              >
+                {taskArchiveUpdated === "archived"
+                  ? "Task archived."
+                  : taskArchiveUpdated === "restored"
+                    ? "Task restored."
+                    : "Task archive state updated."}
+              </p>
+            )}
+            {taskArchiveError && (
+              <p
+                role="alert"
+                className="mt-4 text-sm text-red-700 dark:text-red-300"
+              >
+                {taskArchiveErrors[taskArchiveError] ??
+                  "The task could not be archived or restored."}
               </p>
             )}
 
@@ -534,11 +598,115 @@ export default async function Home({ searchParams }: HomeProps) {
                           </dd>
                         </div>
                       </dl>
+                      {canManageTaskArchive({
+                        actorId: currentAccount.id,
+                        actorRole: currentAccount.role,
+                        creatorUserId: task.createdByUserId,
+                        assignedByUserId: task.assignedByUserId,
+                      }) && (
+                        <ArchiveTaskControl
+                          taskId={task.id}
+                          taskTitle={task.title}
+                          status={task.status}
+                        />
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
+
+            <section className="mt-10">
+              <h2 className="text-xl font-semibold">Archived tasks</h2>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                Tasks you created or, as a lead, most recently assigned.
+              </p>
+              {archivedTasks.length === 0 ? (
+                <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400">
+                  No archived tasks.
+                </p>
+              ) : (
+                <ul className="mt-4 grid gap-4 md:grid-cols-2">
+                  {archivedTasks.map((task) => {
+                    const statusLabel =
+                      taskStatuses.find(
+                        (taskStatus) => taskStatus.value === task.status,
+                      )?.label ?? task.status;
+
+                    return (
+                      <li
+                        key={task.id}
+                        className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <h3 className="font-semibold">{task.title}</h3>
+                          <span className="shrink-0 rounded-full bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                            {statusLabel}
+                          </span>
+                        </div>
+                        {task.description && (
+                          <p className="mt-3 whitespace-pre-wrap text-sm text-zinc-600 dark:text-zinc-400">
+                            {task.description}
+                          </p>
+                        )}
+                        {(task.dueDate || task.dueTime) && (
+                          <p className="mt-4 text-sm">
+                            <span className="font-medium">Due:</span>{" "}
+                            {[
+                              task.dueDate && formatDueDate(task.dueDate),
+                              task.dueTime && formatDueTime(task.dueTime),
+                            ]
+                              .filter(Boolean)
+                              .join(" at ")}
+                          </p>
+                        )}
+                        <dl className="mt-5 grid gap-2 border-t border-zinc-100 pt-4 text-sm dark:border-zinc-800">
+                          <div className="flex justify-between gap-4">
+                            <dt className="text-zinc-500">Created by</dt>
+                            <dd className="text-right">
+                              {task.creator.displayName}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-4">
+                            <dt className="text-zinc-500">Assigned by</dt>
+                            <dd className="text-right">
+                              {task.assigner?.displayName ??
+                                `${task.creator.displayName} (self-assigned)`}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between gap-4">
+                            <dt className="text-zinc-500">Assigned to</dt>
+                            <dd className="text-right">
+                              {task.assignee.displayName}
+                            </dd>
+                          </div>
+                        </dl>
+                        {canManageTaskArchive({
+                          actorId: currentAccount.id,
+                          actorRole: currentAccount.role,
+                          creatorUserId: task.createdByUserId,
+                          assignedByUserId: task.assignedByUserId,
+                        }) && (
+                          <form action={restoreTask} className="mt-4">
+                            <input
+                              type="hidden"
+                              name="taskId"
+                              value={task.id}
+                            />
+                            <button
+                              type="submit"
+                              className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                            >
+                              Restore task
+                            </button>
+                          </form>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
           </section>
         ) : (
           <section className="mt-10">

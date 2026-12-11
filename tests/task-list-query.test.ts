@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildTaskListWhere } from "../lib/task-list-query";
+import {
+  buildArchivedTaskListWhere,
+  buildTaskListWhere,
+} from "../lib/task-list-query";
 
 const teamId = "team-1";
 const memberId = "member-1";
@@ -56,6 +59,39 @@ test("every role excludes archived tasks and members cannot filter into another 
       OR: [
         { createdByUserId: memberId },
         { assignedToUserId: memberId },
+      ],
+    },
+  );
+});
+
+test("members only see archived tasks they created", () => {
+  assert.deepEqual(
+    buildArchivedTaskListWhere({
+      teamId,
+      userId: memberId,
+      role: "member",
+    }),
+    {
+      teamId,
+      archivedAt: { not: null },
+      OR: [{ createdByUserId: memberId }],
+    },
+  );
+});
+
+test("leads see archived tasks they created or most recently assigned", () => {
+  assert.deepEqual(
+    buildArchivedTaskListWhere({
+      teamId,
+      userId: "lead-1",
+      role: "lead",
+    }),
+    {
+      teamId,
+      archivedAt: { not: null },
+      OR: [
+        { createdByUserId: "lead-1" },
+        { assignedByUserId: "lead-1" },
       ],
     },
   );

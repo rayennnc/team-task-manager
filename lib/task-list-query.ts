@@ -30,3 +30,18 @@ export function buildTaskListWhere({
       : {}),
   };
 }
+
+export function buildArchivedTaskListWhere({
+  teamId,
+  userId,
+  role,
+}: Pick<TaskListQuery, "teamId" | "userId" | "role">): Prisma.TaskWhereInput {
+  return {
+    teamId,
+    archivedAt: { not: null },
+    OR: [
+      { createdByUserId: userId },
+      ...(role === "lead" ? [{ assignedByUserId: userId }] : []),
+    ],
+  };
+}
