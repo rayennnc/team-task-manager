@@ -61,8 +61,9 @@ Use PostgreSQL with Prisma ORM 7 and `@prisma/adapter-pg`. Follow the existing P
 
 - Next.js 16 App Router, TypeScript, Tailwind CSS 4, npm, PostgreSQL, and Prisma ORM 7 with `@prisma/adapter-pg`.
 - Prisma configuration is in `prisma7.config.ts`, the schema is in `prisma/schema.prisma`, and the local PostgreSQL service is defined in `compose.yaml`.
-- Use existing project conventions and scripts (`npm run dev`, `npm run lint`, `npm run build`).
+- Use npm and the existing project scripts (`npm run dev`, `npm run lint`, `npm test`, `npm run build`).
 - Preserve type safety. Add focused tests for new permission and notification behavior.
+- Run `npm test` after behavior or test changes; run `npm run lint` and `npm run build` for relevant application changes.
 - Keep `README.md` in sync with application changes. Update it in the same change when user-facing behavior, setup/configuration, commands, or documented workflows change. Skip README edits for internal changes that do not make the documentation inaccurate.
 - Keep this instruction file accurate too. When a change alters the project architecture, dependencies/tooling, commands/workflow, or agreed product requirements documented here, update the affected instructions in the same change. Do not change instructions for code changes that leave them accurate, and do not silently alter agreed scope or permissions.
 

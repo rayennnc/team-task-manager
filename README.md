@@ -23,7 +23,7 @@ The seed creates one demo team with a lead and two members. It is safe to run ag
 Demo accounts are selectable identities, not real authentication. The server loads each account's team role from the database.
 
 After signing in, leads can view and filter active team tasks by status and assignee. Members see active tasks they created or are assigned to.
-Members can create tasks for themselves, while leads can create tasks for a team member. New task due dates cannot be earlier than today in the Demo Team time zone (Asia/Makassar). Task creators can edit active task titles, descriptions, and due dates/times. Current assignees can update task status. Task creation, lead assignment, detail edits, and status changes are recorded in task history. Lead assignments persist an in-app notification record for the new assignee; a notification inbox is not yet available.
+Members can create tasks for themselves, while leads can create tasks for a team member. New task due dates cannot be earlier than today in the Demo Team time zone (Asia/Makassar). Task creators can edit active task titles, descriptions, and due dates/times. Current assignees can update task status. A task creator or the lead who most recently assigned it can archive and restore it; archived tasks are hidden from active lists and remain visible to those authorized users. Archiving a task that is still to do or in progress requires confirmation; completed tasks can be archived directly. Task creation, lead assignment, detail edits, status changes, archive, and restore are recorded in task history. Lead assignments persist an in-app notification record for the new assignee; a notification inbox is not yet available.
 
 ## Getting Started
 
@@ -31,12 +31,6 @@ First, run the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
@@ -44,6 +38,21 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+
+## Validation
+
+Run the test suite with:
+
+```bash
+npm test
+```
+
+Run linting and a production build with:
+
+```bash
+npm run lint
+npm run build
+```
 
 ## Learn More
 
