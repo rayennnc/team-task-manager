@@ -3,6 +3,7 @@ import {
   createTask,
   loginDemoAccount,
   logoutDemoAccount,
+  reassignTask,
   restoreTask,
   updateTaskDetails,
   updateTaskStatus,
@@ -38,6 +39,8 @@ type HomeProps = {
     detailsError?: string | string[];
     archiveUpdated?: string | string[];
     archiveError?: string | string[];
+    reassigned?: string | string[];
+    reassignmentError?: string | string[];
   }>;
 };
 
@@ -78,6 +81,14 @@ const taskArchiveErrors: Record<string, string> = {
   "task-unavailable": "This task is unavailable.",
   "not-authorized":
     "Only the task creator or the lead who last assigned it can archive or restore this task.",
+  "task-changed": "The task changed while you were updating it. Try again.",
+};
+
+const taskReassignmentErrors: Record<string, string> = {
+  "task-unavailable": "This active task is unavailable.",
+  "not-lead": "Only team leads can reassign tasks.",
+  "invalid-assignee": "Choose a member of this team.",
+  unchanged: "Choose someone other than the current assignee.",
   "task-changed": "The task changed while you were updating it. Try again.",
 };
 
@@ -126,6 +137,8 @@ export default async function Home({ searchParams }: HomeProps) {
     detailsError,
     archiveUpdated,
     archiveError,
+    reassigned,
+    reassignmentError,
   } = query;
 
   if (!team) {
@@ -142,6 +155,8 @@ export default async function Home({ searchParams }: HomeProps) {
   const taskDetailsError = getSingleValue(detailsError);
   const taskArchiveUpdated = getSingleValue(archiveUpdated);
   const taskArchiveError = getSingleValue(archiveError);
+  const taskReassigned = getSingleValue(reassigned) === "1";
+  const taskReassignmentError = getSingleValue(reassignmentError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -343,6 +358,23 @@ export default async function Home({ searchParams }: HomeProps) {
               >
                 {taskArchiveErrors[taskArchiveError] ??
                   "The task could not be archived or restored."}
+              </p>
+            )}
+            {taskReassigned && (
+              <p
+                role="status"
+                className="mt-4 text-sm text-green-700 dark:text-green-300"
+              >
+                Task reassigned and the new assignee was notified.
+              </p>
+            )}
+            {taskReassignmentError && (
+              <p
+                role="alert"
+                className="mt-4 text-sm text-red-700 dark:text-red-300"
+              >
+                {taskReassignmentErrors[taskReassignmentError] ??
+                  "The task could not be reassigned."}
               </p>
             )}
 
@@ -576,6 +608,55 @@ export default async function Home({ searchParams }: HomeProps) {
                             className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
                           >
                             Update status
+                          </button>
+                        </form>
+                      )}
+                      {currentAccount.role === "lead" && (
+                        <form
+                          action={reassignTask}
+                          className="mt-4 flex flex-wrap items-end gap-3"
+                        >
+                          <input
+                            type="hidden"
+                            name="taskId"
+                            value={task.id}
+                          />
+                          <label className="grid gap-1 text-sm font-medium">
+                            Reassign to
+                            <select
+                              name="assigneeUserId"
+                              required
+                              defaultValue=""
+                              className="rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                            >
+                              <option value="" disabled>
+                                Choose a team member
+                              </option>
+                              {memberships
+                                .filter(
+                                  ({ role, user }) =>
+                                    role === "member" &&
+                                    user.id !== task.assignedToUserId,
+                                )
+                                .map(({ user }) => (
+                                  <option key={user.id} value={user.id}>
+                                    {user.displayName}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={
+                              !memberships.some(
+                                ({ role, user }) =>
+                                  role === "member" &&
+                                  user.id !== task.assignedToUserId,
+                              )
+                            }
+                            className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                          >
+                            Reassign task
                           </button>
                         </form>
                       )}
