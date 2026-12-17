@@ -10,6 +10,7 @@ import { getPrismaClient } from "../lib/prisma";
 import { canManageTaskArchive } from "../lib/task-archive";
 import { prepareTaskCreation } from "../lib/task-creation";
 import { prepareTaskDetailsUpdate } from "../lib/task-details";
+import { prepareTaskReassignment } from "../lib/task-reassignment";
 import { prepareTaskStatusChange } from "../lib/task-status";
 import {
   createDemoSessionToken,
@@ -162,6 +163,125 @@ export async function createTask(formData: FormData) {
 
   revalidatePath("/");
   redirect("/?created=1");
+}
+
+export async function reassignTask(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to reassign a task.");
+  }
+
+  const taskId = getFormString(formData, "taskId");
+  const targetAssigneeUserId = getFormString(
+    formData,
+    "assigneeUserId",
+  );
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async (transaction) => {
+    const actorMembership = await transaction.teamMembership.findUnique({
+      where: {
+        teamId_userId: {
+          teamId: DEMO_TEAM_ID,
+          userId: currentAccount.id,
+        },
+      },
+      select: { role: true },
+    });
+
+    if (!actorMembership || actorMembership.role !== "lead") {
+      return { ok: false as const, error: "not-lead" };
+    }
+
+    const task = await transaction.task.findFirst({
+      where: {
+        id: taskId,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: null,
+      },
+      select: {
+        id: true,
+        assignedToUserId: true,
+        assignedByUserId: true,
+      },
+    });
+
+    if (!task) {
+      return { ok: false as const, error: "task-unavailable" };
+    }
+
+    const targetMembership = targetAssigneeUserId
+      ? await transaction.teamMembership.findUnique({
+          where: {
+            teamId_userId: {
+              teamId: DEMO_TEAM_ID,
+              userId: targetAssigneeUserId,
+            },
+          },
+          select: { role: true },
+        })
+      : null;
+
+    const prepared = prepareTaskReassignment({
+      actorId: currentAccount.id,
+      actorRole: actorMembership.role,
+      currentAssigneeUserId: task.assignedToUserId,
+      targetAssigneeUserId,
+      targetMembershipRole: targetMembership?.role ?? null,
+    });
+    if (!prepared.ok) {
+      return prepared;
+    }
+
+    const update = await transaction.task.updateMany({
+      where: {
+        id: task.id,
+        teamId: DEMO_TEAM_ID,
+        archivedAt: null,
+        assignedToUserId: task.assignedToUserId,
+        assignedByUserId: task.assignedByUserId,
+      },
+      data: {
+        assignedToUserId: prepared.newAssigneeUserId,
+        assignedByUserId: prepared.newAssignerUserId,
+      },
+    });
+
+    if (update.count !== 1) {
+      return { ok: false as const, error: "task-changed" };
+    }
+
+    const assignmentEvent = await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: "assignment_changed",
+        oldValue: {
+          assignedToUserId: prepared.oldAssigneeUserId,
+          assignedByUserId: task.assignedByUserId,
+        },
+        newValue: {
+          assignedToUserId: prepared.newAssigneeUserId,
+          assignedByUserId: prepared.newAssignerUserId,
+        },
+      },
+    });
+
+    await transaction.notification.create({
+      data: {
+        recipientUserId: prepared.notificationRecipientId,
+        taskEventId: assignmentEvent.id,
+      },
+    });
+
+    return { ok: true as const };
+  });
+
+  if (!result.ok) {
+    redirect(`/?reassignmentError=${result.error}`);
+  }
+
+  revalidatePath("/");
+  redirect("/?reassigned=1");
 }
 
 export async function updateTaskStatus(formData: FormData) {
