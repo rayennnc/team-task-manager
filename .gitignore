@@ -43,8 +43,9 @@ next-env.d.ts
 
 /app/generated/prisma
 
-# prisma generated skills
+# locally installed agent skills
 /.agents/
 /.claude/
+/.continue/
 /.windsurf/
 /skills-lock.json
