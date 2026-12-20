@@ -8,8 +8,10 @@ import { getDemoTeamToday } from "../lib/demo-team-time";
 import { getCurrentDemoAccount } from "../lib/demo-session";
 import { getPrismaClient } from "../lib/prisma";
 import { canManageTaskArchive } from "../lib/task-archive";
+import { buildAccessibleNotificationWhere } from "../lib/task-access";
 import { prepareTaskCreation } from "../lib/task-creation";
 import { prepareTaskDetailsUpdate } from "../lib/task-details";
+import { prepareTaskComment } from "../lib/task-comments";
 import { prepareTaskReassignment } from "../lib/task-reassignment";
 import { prepareTaskStatusChange } from "../lib/task-status";
 import {
@@ -554,4 +556,110 @@ export async function archiveTask(formData: FormData) {
 
 export async function restoreTask(formData: FormData) {
   await changeTaskArchiveState(formData, "restore");
+}
+
+export async function addTaskComment(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to comment on a task.");
+  }
+
+  const taskId = getFormString(formData, "taskId");
+  const body = getFormString(formData, "body");
+  const prisma = getPrismaClient();
+  const result = await prisma.$transaction(async (transaction) => {
+    const task = await transaction.task.findFirst({
+      where: {
+        id: taskId,
+        teamId: DEMO_TEAM_ID,
+      },
+      select: {
+        id: true,
+        createdByUserId: true,
+        assignedToUserId: true,
+        assignedByUserId: true,
+        archivedAt: true,
+      },
+    });
+
+    if (!task) {
+      return { ok: false as const, error: "task-unavailable" };
+    }
+
+    const prepared = prepareTaskComment({
+      actorId: currentAccount.id,
+      actorRole: currentAccount.role,
+      creatorUserId: task.createdByUserId,
+      assigneeUserId: task.assignedToUserId,
+      assignedByUserId: task.assignedByUserId,
+      archived: task.archivedAt !== null,
+      body,
+    });
+    if (!prepared.ok) {
+      return prepared;
+    }
+
+    const comment = await transaction.comment.create({
+      data: {
+        taskId: task.id,
+        authorUserId: currentAccount.id,
+        body: prepared.body,
+      },
+    });
+
+    const commentEvent = await transaction.taskEvent.create({
+      data: {
+        taskId: task.id,
+        actorUserId: currentAccount.id,
+        eventType: "comment_added",
+        newValue: { commentId: comment.id },
+      },
+    });
+
+    if (prepared.notificationRecipientIds.length > 0) {
+      await transaction.notification.createMany({
+        data: prepared.notificationRecipientIds.map((recipientUserId) => ({
+          recipientUserId,
+          taskEventId: commentEvent.id,
+        })),
+      });
+    }
+
+    return { ok: true as const };
+  });
+
+  if (!result.ok) {
+    redirect(`/?commentError=${result.error}`);
+  }
+
+  revalidatePath("/");
+  redirect("/?commentAdded=1");
+}
+
+export async function markNotificationRead(formData: FormData) {
+  const currentAccount = await getCurrentDemoAccount();
+  if (!currentAccount) {
+    throw new Error("You must be signed in to update notifications.");
+  }
+
+  const notificationId = getFormString(formData, "notificationId");
+  const update = await getPrismaClient().notification.updateMany({
+    where: {
+      id: notificationId,
+      readAt: null,
+      ...buildAccessibleNotificationWhere({
+        teamId: DEMO_TEAM_ID,
+        userId: currentAccount.id,
+        role: currentAccount.role,
+      }),
+    },
+    data: { readAt: new Date() },
+  });
+
+  if (update.count !== 1) {
+    redirect("/?notificationError=notification-unavailable");
+  }
+
+  revalidatePath("/");
+  redirect("/?notificationRead=1");
 }
