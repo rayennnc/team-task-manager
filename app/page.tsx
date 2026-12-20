@@ -17,8 +17,11 @@ import {
   buildArchivedTaskListWhere,
   buildTaskListWhere,
 } from "../lib/task-list-query";
+import { buildAccessibleNotificationWhere } from "../lib/task-access";
 import { canManageTaskArchive } from "../lib/task-archive";
 import { TaskStatus } from "./generated/prisma/enums";
+import { NotificationInbox } from "./notification-inbox";
+import { TaskComments } from "./task-comments";
 
 const taskStatuses = [
   { value: TaskStatus.to_do, label: "To do" },
@@ -41,6 +44,10 @@ type HomeProps = {
     archiveError?: string | string[];
     reassigned?: string | string[];
     reassignmentError?: string | string[];
+    commentAdded?: string | string[];
+    commentError?: string | string[];
+    notificationRead?: string | string[];
+    notificationError?: string | string[];
   }>;
 };
 
@@ -92,6 +99,16 @@ const taskReassignmentErrors: Record<string, string> = {
   "task-changed": "The task changed while you were updating it. Try again.",
 };
 
+const taskCommentErrors: Record<string, string> = {
+  "task-unavailable": "This task is unavailable.",
+  "not-authorized": "You cannot comment on this task.",
+  "invalid-comment": "Enter a comment before posting.",
+};
+
+const notificationErrors: Record<string, string> = {
+  "notification-unavailable": "This notification is unavailable.",
+};
+
 function formatDueDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
@@ -139,6 +156,10 @@ export default async function Home({ searchParams }: HomeProps) {
     archiveError,
     reassigned,
     reassignmentError,
+    commentAdded,
+    commentError,
+    notificationRead,
+    notificationError,
   } = query;
 
   if (!team) {
@@ -157,6 +178,10 @@ export default async function Home({ searchParams }: HomeProps) {
   const taskArchiveError = getSingleValue(archiveError);
   const taskReassigned = getSingleValue(reassigned) === "1";
   const taskReassignmentError = getSingleValue(reassignmentError);
+  const taskCommentAdded = getSingleValue(commentAdded) === "1";
+  const taskCommentError = getSingleValue(commentError);
+  const taskNotificationRead = getSingleValue(notificationRead) === "1";
+  const taskNotificationError = getSingleValue(notificationError);
   const selectedStatus = taskStatuses.find(
     (taskStatus) => taskStatus.value === getSingleValue(status),
   )?.value;
@@ -168,8 +193,9 @@ export default async function Home({ searchParams }: HomeProps) {
         )?.user.id
       : undefined;
 
-  const [tasks, archivedTasks] = currentAccount
-    ? await Promise.all([
+  const [tasks, archivedTasks, notifications, unreadNotificationCount] =
+    currentAccount
+      ? await Promise.all([
         getPrismaClient().task.findMany({
           where: buildTaskListWhere({
             teamId: DEMO_TEAM_ID,
@@ -192,6 +218,15 @@ export default async function Home({ searchParams }: HomeProps) {
             creator: { select: { displayName: true } },
             assignee: { select: { displayName: true } },
             assigner: { select: { displayName: true } },
+            comments: {
+              select: {
+                id: true,
+                body: true,
+                createdAt: true,
+                author: { select: { displayName: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
           },
           orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         }),
@@ -213,11 +248,50 @@ export default async function Home({ searchParams }: HomeProps) {
             creator: { select: { displayName: true } },
             assignee: { select: { displayName: true } },
             assigner: { select: { displayName: true } },
+            comments: {
+              select: {
+                id: true,
+                body: true,
+                createdAt: true,
+                author: { select: { displayName: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
           },
           orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         }),
-      ])
-    : [[], []];
+        getPrismaClient().notification.findMany({
+          where: buildAccessibleNotificationWhere({
+            teamId: DEMO_TEAM_ID,
+            userId: currentAccount.id,
+            role: currentAccount.role,
+          }),
+          select: {
+            id: true,
+            readAt: true,
+            createdAt: true,
+            taskEvent: {
+              select: {
+                eventType: true,
+                actor: { select: { displayName: true } },
+                task: { select: { title: true } },
+              },
+            },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        }),
+        getPrismaClient().notification.count({
+          where: {
+            readAt: null,
+            ...buildAccessibleNotificationWhere({
+              teamId: DEMO_TEAM_ID,
+              userId: currentAccount.id,
+              role: currentAccount.role,
+            }),
+          },
+        }),
+        ])
+      : [[], [], [], 0];
 
   return (
     <main className="min-h-screen bg-zinc-100 px-5 py-10 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50 sm:px-8">
@@ -250,6 +324,44 @@ export default async function Home({ searchParams }: HomeProps) {
 
         {currentAccount ? (
           <section className="mt-10">
+            {taskCommentAdded && (
+              <p
+                role="status"
+                className="mt-6 text-sm text-green-700 dark:text-green-300"
+              >
+                Comment posted.
+              </p>
+            )}
+            {taskCommentError && (
+              <p
+                role="alert"
+                className="mt-6 text-sm text-red-700 dark:text-red-300"
+              >
+                {taskCommentErrors[taskCommentError] ??
+                  "The comment could not be posted."}
+              </p>
+            )}
+            {taskNotificationRead && (
+              <p
+                role="status"
+                className="mt-6 text-sm text-green-700 dark:text-green-300"
+              >
+                Notification marked as read.
+              </p>
+            )}
+            {taskNotificationError && (
+              <p
+                role="alert"
+                className="mt-6 text-sm text-red-700 dark:text-red-300"
+              >
+                {notificationErrors[taskNotificationError] ??
+                  "The notification could not be updated."}
+              </p>
+            )}
+            <NotificationInbox
+              notifications={notifications}
+              unreadCount={unreadNotificationCount}
+            />
             <div className="flex flex-wrap items-end justify-between gap-5">
               <div>
                 <h2 className="text-xl font-semibold">Active tasks</h2>
@@ -679,6 +791,7 @@ export default async function Home({ searchParams }: HomeProps) {
                           </dd>
                         </div>
                       </dl>
+                      <TaskComments taskId={task.id} comments={task.comments} />
                       {canManageTaskArchive({
                         actorId: currentAccount.id,
                         actorRole: currentAccount.role,
@@ -741,6 +854,10 @@ export default async function Home({ searchParams }: HomeProps) {
                               .join(" at ")}
                           </p>
                         )}
+                        <TaskComments
+                          taskId={task.id}
+                          comments={task.comments}
+                        />
                         <dl className="mt-5 grid gap-2 border-t border-zinc-100 pt-4 text-sm dark:border-zinc-800">
                           <div className="flex justify-between gap-4">
                             <dt className="text-zinc-500">Created by</dt>
