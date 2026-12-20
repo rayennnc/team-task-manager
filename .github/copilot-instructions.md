@@ -69,6 +69,7 @@ Use PostgreSQL with Prisma ORM 7 and `@prisma/adapter-pg`. Follow the existing P
 
 ## Git and commits
 
+- Do not add a `Co-authored-by: Copilot` trailer to commits.
 - Keep `main` as the stable, integrated branch. Work on a descriptive feature or fix branch for each cohesive change; a branch does not need to correspond one-to-one with a milestone.
 - Make focused, atomic commits on the working branch. Open a pull request to merge into `main` when the change is ready and relevant validation passes. Pull requests are recommended for this solo portfolio project, but are not mandatory for every change.
 - Do not create branches, commits, pull requests, push, or merge unless the user explicitly authorizes that specific action.
