@@ -21,6 +21,7 @@ import { buildAccessibleNotificationWhere } from "../lib/task-access";
 import { canManageTaskArchive } from "../lib/task-archive";
 import { TaskStatus } from "./generated/prisma/enums";
 import { NotificationInbox } from "./notification-inbox";
+import { TaskActivity } from "./task-activity";
 import { TaskComments } from "./task-comments";
 
 const taskStatuses = [
@@ -192,6 +193,9 @@ export default async function Home({ searchParams }: HomeProps) {
           ({ user }) => user.id === getSingleValue(assignee),
         )?.user.id
       : undefined;
+  const teamMemberNames = Object.fromEntries(
+    memberships.map(({ user }) => [user.id, user.displayName]),
+  );
 
   const [tasks, archivedTasks, notifications, unreadNotificationCount] =
     currentAccount
@@ -227,6 +231,18 @@ export default async function Home({ searchParams }: HomeProps) {
               },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             },
+            events: {
+              where: { eventType: { not: "comment_added" } },
+              select: {
+                id: true,
+                eventType: true,
+                oldValue: true,
+                newValue: true,
+                createdAt: true,
+                actor: { select: { displayName: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
           },
           orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         }),
@@ -254,6 +270,18 @@ export default async function Home({ searchParams }: HomeProps) {
                 body: true,
                 createdAt: true,
                 author: { select: { displayName: true } },
+              },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            },
+            events: {
+              where: { eventType: { not: "comment_added" } },
+              select: {
+                id: true,
+                eventType: true,
+                oldValue: true,
+                newValue: true,
+                createdAt: true,
+                actor: { select: { displayName: true } },
               },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             },
@@ -791,6 +819,10 @@ export default async function Home({ searchParams }: HomeProps) {
                           </dd>
                         </div>
                       </dl>
+                      <TaskActivity
+                        events={task.events}
+                        userNames={teamMemberNames}
+                      />
                       <TaskComments taskId={task.id} comments={task.comments} />
                       {canManageTaskArchive({
                         actorId: currentAccount.id,
@@ -857,6 +889,10 @@ export default async function Home({ searchParams }: HomeProps) {
                         <TaskComments
                           taskId={task.id}
                           comments={task.comments}
+                        />
+                        <TaskActivity
+                          events={task.events}
+                          userNames={teamMemberNames}
                         />
                         <dl className="mt-5 grid gap-2 border-t border-zinc-100 pt-4 text-sm dark:border-zinc-800">
                           <div className="flex justify-between gap-4">
